@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mochi Thermal Dive — Dive the gold. Slingshot the sky.</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%23FFD7E8'/%3E%3C/svg%3E">
+<style>
+  html, body {
+    margin: 0; padding: 0; min-height: 100vh;
+    background: #0A0E2E; color: #F1B9E2;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px;
+  }
+  canvas#game {
+    width: min(1280px, 100vw); height: auto; display: block;
+    border-radius: 14px; box-shadow: 0 18px 60px rgba(0,0,0,0.55);
+    background: #0A0E2E;
+  }
+  p.caption { margin: 0 12px 14px; font-size: 14px; text-align: center; opacity: 0.85; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<p class="caption">Mochi Thermal Dive — bank with ← →, climb ↑, dive ↓, SHIFT throttle, SPACE boost. Catch a gold thermal, dive to charge, pull up to slingshot.</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
