@@ -3,7 +3,7 @@
 // a player does, so every number in a shot was actually flown to.
 
 import { SKIES, AIRCRAFT } from "./data.js";
-import { newFlight, stepFlight, nextGate, clamp } from "./engine.js";
+import { newFlight, stepFlight, clamp } from "./engine.js";
 import { drawFlight, drawTitle, drawRoutes, drawEnding, drawEndingsPair, W, H } from "./render.js";
 import { initSound, windForSpeed, ringChime, slingWhoosh, thermalHum, crashThud, winFanfare } from "./sound.js";
 
@@ -38,22 +38,34 @@ function readInput() {
   };
 }
 
-// Autopilot used only to stage screenshots through real physics:
-// steer for the next gate, dive inside thermals, pull up to slingshot.
+// Autopilot used only to stage screenshots through real physics. It flies
+// like a combo-chasing player: ring line first (a miss resets the combo),
+// gentle dive to charge inside a thermal, pull up to fire the slingshot,
+// low cruise throttle plus boost bursts to save fuel for the long route.
 function autopilotInput(s) {
-  const gate = nextGate(s);
-  let pitch = 0.25;
+  const ring = s.course.gates.find(
+    (g) => g.kind === "ring" && g.passed === null && g.at > s.distance - 30);
+  let pitch = 0.2;
   let bank = 0;
   if (s.inThermal) {
-    pitch = s.charge < 62 ? -0.55 : 0.9;
+    pitch = s.charge < 75 ? -0.15 : 0.95;
     bank = clamp((s.inThermal.lateral - s.lateral) / 90, -1, 1);
-  } else if (gate) {
-    bank = clamp((gate.lateral - s.lateral) / 110, -1, 1);
-    pitch = clamp((gate.alt - s.alt) / 260, -1, 1);
-    if (s.speed < 150) pitch = Math.min(pitch, -0.2);
+  } else if (ring) {
+    const ahead = Math.max(60, ring.at - s.distance);
+    const ttg = ahead / Math.max(30, s.speed / 3.6);
+    const wantVs = clamp((ring.alt - 80 - s.alt) / Math.max(1.2, ttg * 0.55), -62, 62);
+    pitch = clamp(wantVs / 40, -1, 1);
+    const wantLatV = clamp((ring.lateral - s.lateral) / Math.max(1.0, ttg * 0.55), -60, 60);
+    bank = clamp(wantLatV / 62, -1, 1);
+    if (s.speed < 175) pitch = Math.min(pitch, -0.25);
+    if (s.speed > 400) pitch = Math.max(pitch, 0.3);
   }
-  if (s.alt < 380) pitch = 0.9;
-  return { pitch, bank, throttleDelta: s.throttle < 0.8 ? 0.6 : 0, boost: false };
+  if (s.alt < 360) pitch = 0.95;
+  const throttleTarget = s.time < 8 ? 1.0 : 0.1;
+  const throttleDelta = s.throttle < throttleTarget ? 0.9
+    : s.throttle > throttleTarget + 0.05 ? -0.9 : 0;
+  const boost = s.energy > 45 && !s.inThermal && s.sling <= 0 && s.speed < 330;
+  return { pitch, bank, throttleDelta, boost };
 }
 
 function flySeconds(s, seconds, pilot = autopilotInput) {
@@ -147,43 +159,42 @@ function stageShot(name) {
   } else if (name === "routes") {
     drawRoutes(ctx, 0);
   } else if (name === "dive") {
-    // Search the real autopilot trajectory for the clearest cover frame:
-    // inside (or just fired out of) a gold thermal, a ring ahead, high up.
-    let best = { score: -1, seconds: 20 };
-    for (let seconds = 8; seconds < 110; seconds += 0.25) {
+    // Search the real autopilot trajectory for the burst cover frame:
+    // slingshot just fired at a high real combo, rings banked, altitude
+    // closing on the goal, big ring ahead, fuel and hull healthy.
+    let best = { score: -1e9, seconds: 20 };
+    for (let seconds = 8; seconds < 130; seconds += 0.1) {
       const probe = flySeconds(newFlight(SKIES[0], AIRCRAFT[0]), seconds);
       if (probe.phase !== "flying") break;
-      const gate = nextGate(probe);
+      const freshSling = probe.sling > 0 && probe.message.startsWith("SLINGSHOT") &&
+        probe.time - probe.messageAt < 2.55;
+      if (!freshSling || probe.fuel < 36 || probe.hull < 95 || probe.speed < 210) continue;
       const ringAhead = probe.course.gates.find(
         (g) => g.kind === "ring" && g.passed === null && g.at > probe.distance);
-      let score = probe.alt / 500;
-      if (probe.inThermal) score += 4 + probe.charge / 40;
-      if (probe.inThermal && probe.inThermal.thermal.id === "gold") score += 3;
-      if (probe.sling > 0) score += 4;
-      if (Math.abs(probe.bank) < 0.55) score += 1.5;
-      const fresh = probe.time - probe.messageAt < 2.6;
-      if (fresh && !probe.message.startsWith("SLINGSHOT")) score -= 14;
-      if (probe.inThermal && probe.inThermal.thermal.id !== "gold") score -= 3;
+      let score = probe.slingCombo * 34 + probe.ringsHit * 9 + probe.slingCharge / 7;
+      score += probe.alt >= 1500 ? 44 : probe.alt >= 1400 ? 32
+        : probe.alt >= 1300 ? 21 : probe.alt >= 1200 ? 12 : probe.alt >= 1100 ? 5 : 0;
       if (ringAhead) {
         const ahead = ringAhead.at - probe.distance;
-        if (ahead > 760 && ahead < 1400) score += 4 - Math.abs(ahead - 1050) / 400;
-        if (ahead <= 760) score -= 16;
-        if (Math.abs(ringAhead.lateral - probe.lateral) > 60) score += 1;
-      }
-      if (gate && gate.kind === "thermal" && gate.at - probe.distance < 700) score += 1.5;
-      if (probe.ringsHit > 0) score += 3 + probe.ringsHit * 2;
-      if (probe.score > 0) score += 2;
-      if (probe.combo > 1) score += 1.5;
-      if (probe.alt > 1050) score += 2;
-      if (probe.fuel < 35 || probe.hull < 88) score -= 24;
-      if (probe.message.includes("MISSED")) score -= 8;
-      if (seconds > 58) score -= (seconds - 58) / 12;
+        if (ahead > 480 && ahead < 1250) score += 10 - Math.abs(ahead - 780) / 120;
+        else if (ahead <= 480) score -= 12;
+        else score -= 6;
+        if (Math.abs(ringAhead.alt - probe.alt) < 340) score += 2;
+      } else score -= 6;
+      if (probe.fuel < 45) score -= (45 - probe.fuel) * 0.7;
+      if (Math.abs(probe.bank) < 0.65) score += 2;
+      if (probe.pitch > -0.1) score += 2; // burst reads nose-up
+      score += Math.min(8, probe.score / 800);
       if (score > best.score) best = { score, seconds };
     }
     const s = flySeconds(newFlight(SKIES[0], AIRCRAFT[0]), best.seconds);
     state = s;
     drawFlight(ctx, s);
-    window.__shotState = { alt: Math.round(s.alt), score: s.score, rings: s.ringsHit,
+    window.__shotState = { alt: Math.round(s.alt), goal: s.sky.goalAlt, score: s.score,
+      rings: s.ringsHit, combo: s.combo, slingCombo: s.slingCombo,
+      slingCharge: s.slingCharge, speed: Math.round(s.speed),
+      heading: Math.round(s.heading), fuel: Math.round(s.fuel),
+      hull: Math.round(s.hull), message: s.message,
       phase: s.phase, atSeconds: best.seconds, inThermal: !!s.inThermal, sling: s.sling > 0 };
   } else if (name === "endings") {
     const won = flySeconds(newFlight(SKIES[0], AIRCRAFT[0]), 240);

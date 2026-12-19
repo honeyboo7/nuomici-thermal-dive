@@ -29,6 +29,8 @@ export function newFlight(sky, aircraft, seed = 20261219) {
     inThermal: null,
     sling: 0,                   // seconds of slingshot boost left
     slingGain: 0,               // metres gained by the last slingshot
+    slingCombo: 1,              // combo multiplier the last slingshot scored at
+    slingCharge: 0,             // charge the last slingshot fired with
     peakAlt: 620,
     score: 0,
     combo: 1,
@@ -93,6 +95,8 @@ export function stepFlight(state, input, dt) {
     if (state.charge >= 22 && state.pitch > -0.15) {
       state.sling = 1.1 + state.charge / 55;
       state.slingGain = 0;
+      state.slingCombo = state.combo;
+      state.slingCharge = Math.round(state.charge);
       state.score += Math.round(state.charge * 4 * state.combo);
       say(state, "SLINGSHOT +" + Math.round(state.charge * 3.2) + " m");
     }
