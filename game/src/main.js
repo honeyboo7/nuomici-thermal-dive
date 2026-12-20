@@ -43,6 +43,22 @@ function readInput() {
 // gentle dive to charge inside a thermal, pull up to fire the slingshot,
 // low cruise throttle plus boost bursts to save fuel for the long route.
 function autopilotInput(s) {
+  // final approach: goal banked and runway in range — line up on the
+  // centre line, glide down the slope, bleed speed for the touchdown
+  const toRunway = s.course.finishAt - s.distance;
+  if (s.peakAlt >= s.sky.goalAlt && toRunway < 4300) {
+    const targetAlt = clamp(toRunway * 0.055, 140, 560);
+    const wantVs = clamp((targetAlt - s.alt) * 0.22, -44, 14);
+    let pitch = clamp(wantVs / 40, -0.8, 0.6);
+    if (s.speed > 245 && s.alt < targetAlt + 120) pitch = Math.max(pitch, 0.25);
+    if (s.speed < 150) pitch = Math.min(pitch, -0.2);
+    return {
+      pitch,
+      bank: clamp(-s.lateral / 110, -1, 1),
+      throttleDelta: s.speed > 205 ? -0.9 : s.speed < 165 ? 0.9 : 0,
+      boost: false,
+    };
+  }
   const ring = s.course.gates.find(
     (g) => g.kind === "ring" && g.passed === null && g.at > s.distance - 30);
   let pitch = 0.2;
@@ -204,7 +220,9 @@ function stageShot(name) {
     const lost = newFlight(SKIES[5], AIRCRAFT[0]);
     flySeconds(lost, 60, () => ({ pitch: -1, bank: 0.4, throttleDelta: 0, boost: false }));
     drawEndingsPair(ctx, won, lost);
-    window.__shotState = { won: won.phase, lost: lost.phase, score: won.score };
+    window.__shotState = { won: won.phase, lost: lost.phase, score: won.score,
+      peakAlt: Math.round(won.peakAlt), rings: won.ringsHit,
+      landing: won.landing, approach: won.approach };
   } else {
     drawTitle(ctx, 0, 0, 3.4);
   }

@@ -110,26 +110,23 @@ export function drawTerrain(ctx, sky, state, horizon) {
   ctx.closePath();
   ctx.fill();
 
-  // faint speed lines on the sea (kept weak: the bay is the visual)
-  ctx.lineWidth = 2;
-  for (let i = -8; i <= 8; i++) {
-    if (!i) continue;
-    ctx.strokeStyle = "rgba(255,255,255,0.07)";
-    ctx.beginPath();
-    ctx.moveTo(W / 2 + i * 26, horizon);
-    ctx.lineTo(W / 2 + i * 230 - state.lateral * 0.9, H);
-    ctx.stroke();
-  }
-  // wave sparkles rushing under the plane
+  // no grid on the water: short broken glints instead, warm and dense
+  // inside the sun path, sparse and cool outside it, longer as they
+  // rush nearer — seeded so they never flicker between frames
   const wrand = seeded(7331);
-  for (let i = 0; i < 46; i++) {
+  ctx.lineCap = "round";
+  for (let i = 0; i < 120; i++) {
     const lane = wrand() * 2 - 1;
     const depth = ((wrand() * 1500 + state.distance) % 1500) / 1500;
     const y = horizon + Math.pow(depth, 2) * (H - horizon - 10) + 4;
-    const x = W / 2 + lane * (90 + depth * 760) - state.lateral * depth * 0.8;
-    const w = 4 + depth * 34;
-    ctx.strokeStyle = `rgba(200,235,255,${0.1 + depth * 0.3})`;
-    ctx.lineWidth = 1.5 + depth * 2;
+    const x = W / 2 + lane * (70 + depth * 800) - state.lateral * depth * 0.8;
+    const inSunPath = Math.abs(x - (W / 2 - state.lateral * depth * 0.4)) < 60 + depth * 190;
+    if (!inSunPath && wrand() < 0.55) continue;
+    const w = (3 + depth * 30) * (inSunPath ? 1 : 0.5);
+    ctx.strokeStyle = inSunPath
+      ? `rgba(255,214,150,${0.12 + depth * 0.38})`
+      : `rgba(190,230,255,${0.05 + depth * 0.14})`;
+    ctx.lineWidth = 1.2 + depth * 1.8;
     ctx.beginPath();
     ctx.moveTo(x - w / 2, y);
     ctx.lineTo(x + w / 2, y);
@@ -158,18 +155,34 @@ export function drawTerrain(ctx, sky, state, horizon) {
   for (const { isle, depth } of placed) {
     const y = horizon + Math.pow(depth, 1.9) * (H - horizon + 90) + 2;
     const x = W / 2 + isle.side * isle.lane * (150 + depth * 780) - state.lateral * depth * 0.85;
-    const rx = (22 + depth * 235) * isle.size;
+    const rx = Math.min(215, (22 + depth * 210) * isle.size);
     const ry = rx * 0.2;
     if (x + rx < -60 || x - rx > W + 60) continue;
-    // sandy rim, then land, then a hill bump
+    // shallow-water ring, sandy rim, two-tone land, hill: the island
+    // has an edge and a lit side instead of reading as a flat sticker
+    ctx.fillStyle = "rgba(190,240,235,0.28)";
+    ctx.beginPath(); ctx.ellipse(x, y + ry * 0.12, rx * 1.14, ry * 1.18, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = sky.sand || "#F2C99B";
     ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = sky.land || "#3E7A5C";
     ctx.beginPath(); ctx.ellipse(x, y - ry * 0.22, rx * 0.88, ry * 0.82, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,230,180,0.20)"; // sunlit side, sun dead ahead
+    ctx.beginPath(); ctx.ellipse(x - rx * 0.2, y - ry * 0.34, rx * 0.55, ry * 0.55, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = sky.hill || "#2C5C46";
     ctx.beginPath();
     ctx.ellipse(x - rx * 0.18, y - ry * 0.55, rx * 0.42, ry * 0.85, 0, Math.PI, Math.PI * 2);
     ctx.fill();
+    if (depth > 0.3) { // tree-shadow clusters on nearer islands
+      const tr = seeded(isle.seed + 99);
+      ctx.fillStyle = "rgba(16,52,38,0.55)";
+      for (let tIdx = 0; tIdx < 9; tIdx++) {
+        const tx = x + (tr() * 2 - 1) * rx * 0.62;
+        const ty = y - ry * (0.2 + tr() * 0.55);
+        ctx.beginPath();
+        ctx.ellipse(tx, ty, 3 + depth * 9, 2 + depth * 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     if (depth > 0.34) {
       const hr = seeded(isle.seed);
       for (let hIdx = 0; hIdx < isle.houses; hIdx++) {
@@ -345,17 +358,26 @@ export function drawRing(ctx, p, gate, time) {
   ctx.restore();
 }
 
-export function drawRunway(ctx, state, horizon) {
+// One geometry for the strip, shared by the runway, the guide line and
+// the approach lights. The destination is BIG in frame from the start:
+// a lit strip filling the lower centre, swelling on final approach, so
+// the cover reads "flying home to that runway" at thumbnail size.
+export function runwayGeom(state, horizon) {
   const ahead = state.course.finishAt - state.distance;
+  const scale = clamp(1250 / Math.max(140, ahead + 320), 0.95, 2.5);
+  return {
+    ahead, scale,
+    cx: W / 2 - state.lateral * scale * 0.55,
+    topY: horizon + 16,
+    botY: Math.min(H - 64, horizon + 292 * scale),
+    topW: 36 * scale,
+    botW: 238 * scale,
+  };
+}
+
+export function drawRunway(ctx, state, horizon) {
+  const { ahead, scale, cx, topY, botY, topW, botW } = runwayGeom(state, horizon);
   if (ahead < -60) return;
-  // destination always visible: a small lit runway island far ahead,
-  // swelling into the full strip on final approach
-  const scale = clamp(760 / Math.max(120, ahead + 240), 0.4, 2.2);
-  const cx = W / 2 - state.lateral * scale * 0.7;
-  const topY = horizon + 6;
-  const botY = Math.min(H - 44, horizon + 330 * scale);
-  const topW = 24 * scale;
-  const botW = 200 * scale;
   // island the runway sits on, sandy rim first
   ctx.fillStyle = state.sky.sand || "#F2C99B";
   ctx.beginPath();
@@ -373,6 +395,11 @@ export function drawRunway(ctx, state, horizon) {
   ctx.lineTo(cx - botW, botY);
   ctx.closePath();
   ctx.fill();
+  // threshold bars at the near end: this end is where she touches down
+  ctx.fillStyle = "#FFFFFF";
+  for (let i = -2; i <= 2; i++) {
+    ctx.fillRect(cx + i * botW * 0.36 - 6 * scale, botY - 52 * scale, 12 * scale, 30 * scale);
+  }
   ctx.fillStyle = "#F7E3A8";
   for (let i = 0; i < 6; i++) {
     const t = i / 6;
@@ -380,32 +407,76 @@ export function drawRunway(ctx, state, horizon) {
     const w = 3 + t * 16 * scale;
     ctx.fillRect(cx - w / 2, y, w, 4 + t * 14);
   }
+  // approach light path: a dotted line of light running from the
+  // threshold back toward the viewer, guiding her eye (and the plane)
+  ctx.save();
+  ctx.shadowColor = "rgba(255,214,110,1)";
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#FFF3C4";
+  for (let i = 1; i <= 5; i++) {
+    const t = i / 5;
+    const y = botY + t * (H - 52 - botY);
+    ctx.beginPath();
+    ctx.arc(cx, y, 4.5 + t * 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
   // edge lights so the strip glows as a destination from far away:
   // bright cores with a warm halo, readable even at thumbnail size
   ctx.save();
-  ctx.shadowColor = "rgba(255,214,110,0.95)";
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = "#FFF6D8";
-  for (let i = 0; i <= 5; i++) {
-    const t = i / 5;
+  ctx.shadowColor = "rgba(255,214,110,1)";
+  ctx.shadowBlur = 28;
+  ctx.fillStyle = "#FFFBEA";
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
     const y = topY + (botY - topY) * t;
     const w = topW + (botW - topW) * t;
     for (const sd of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(cx + sd * w, y, Math.max(2.6, 4.6 * scale), 0, Math.PI * 2);
+      ctx.arc(cx + sd * w, y, Math.max(4.4, 7.2 * scale), 0, Math.PI * 2);
       ctx.fill();
     }
   }
   ctx.restore();
-  ctx.save();
-  ctx.shadowColor = "rgba(10,8,50,0.85)";
-  ctx.shadowBlur = 8;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = `900 ${Math.min(32, Math.max(18, 32 * scale))}px system-ui, sans-serif`;
-  ctx.textAlign = "left";
-  // label beside the strip head so banner/ring never cover it
-  ctx.fillText("RUNWAY", cx + topW + 64, topY + 26);
-  ctx.restore();
+  if (!state.suppressRunwayLabel) {
+    // lit pointer from the label down-left to the threshold, so the
+    // destination is the second thing the eye lands on
+    ctx.save();
+    ctx.shadowColor = "rgba(255,214,110,1)";
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = "#FFE9A8";
+    ctx.lineWidth = 5;
+    ctx.setLineDash([2, 13]);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx + botW * 0.62, botY + 2);
+    ctx.quadraticCurveTo(cx + botW * 0.46, botY + 22, cx + botW * 0.3, botY - 18);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#FFF3C4";
+    ctx.beginPath();
+    ctx.moveTo(cx + botW * 0.3 - 18, botY - 18);
+    ctx.lineTo(cx + botW * 0.3 + 8, botY - 32);
+    ctx.lineTo(cx + botW * 0.3 + 8, botY - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.shadowColor = "rgba(10,8,50,0.85)";
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `900 ${Math.min(38, Math.max(24, 34 * scale))}px system-ui, sans-serif`;
+    ctx.textAlign = "left";
+    // label on a dark pill low beside the strip, clear of ring/banner/plane
+    const labelW = ctx.measureText("RUNWAY").width + 28;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgba(10,12,44,0.55)";
+    roundRect(ctx, cx + botW * 0.52, botY - 48, labelW, 44, 12);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText("RUNWAY", cx + botW * 0.52 + 14, botY - 16);
+    ctx.restore();
+  }
 }
 
 
@@ -420,9 +491,8 @@ export function drawGuideLine(ctx, state, horizon) {
     const p = projectGate(state, g, horizon);
     if (p) pts.push(p);
   }
-  const ahead = state.course.finishAt - state.distance;
-  const rScale = clamp(760 / Math.max(120, ahead + 240), 0.4, 2.2);
-  pts.push({ x: W / 2 - state.lateral * rScale * 0.7, y: horizon + 10 });
+  const rg = runwayGeom(state, horizon);
+  pts.push({ x: rg.cx, y: rg.topY + 30 });
   if (pts.length < 2) return;
   ctx.save();
   ctx.strokeStyle = "rgba(255,233,168,0.5)";
@@ -462,6 +532,22 @@ export function drawPredictedArc(ctx, state, horizon) {
   ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+}
+
+// Soft shadow on the water below her: smaller and fainter the higher
+// she flies, big and dark on approach — height you can see.
+export function drawPlaneShadow(ctx, state) {
+  const { x, y } = planePos(state);
+  const hFrac = clamp(state.alt / 1800, 0, 1);
+  const rx = 150 - hFrac * 62;
+  const sy = Math.min(H - 70, y + 178 + hFrac * 30);
+  const grad = ctx.createRadialGradient(x + 26, sy, 6, x + 26, sy, rx);
+  grad.addColorStop(0, `rgba(8,16,52,${0.42 - hFrac * 0.2})`);
+  grad.addColorStop(1, "rgba(8,16,52,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(x + 26, sy, rx, rx * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 // Chase / three-quarter rear view: wings spread wide (about a fifth of
@@ -547,6 +633,24 @@ export function drawPlane(ctx, state, time) {
     ctx.strokeStyle = "rgba(138,75,107,0.35)";
     ctx.lineWidth = 3;
     ctx.stroke();
+    // shaded trailing half + warm rim light on the leading edge:
+    // one sun, ahead of her, so both wings catch it the same way
+    ctx.fillStyle = "rgba(120,50,90,0.18)";
+    ctx.beginPath();
+    ctx.moveTo(side * 30, 6);
+    ctx.lineTo(side * 150, 48);
+    ctx.lineTo(side * 150, 58);
+    ctx.lineTo(side * 34, 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,214,150,0.9)";
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(side * 14, -50 + noseY * 0.5);
+    ctx.lineTo(side * 118, -6);
+    ctx.lineTo(side * 156, 32);
+    ctx.stroke();
     // wing stripe + tip light
     ctx.strokeStyle = "rgba(255,255,255,0.55)";
     ctx.lineWidth = 5;
@@ -561,10 +665,13 @@ export function drawPlane(ctx, state, time) {
   }
 
   // fuselage tapering AWAY from camera to a small nose cone on the
-  // flight line: tail wide and near, nose small and far
-  const body = ctx.createLinearGradient(0, -118, 0, 108);
-  body.addColorStop(0, plane.trim);
-  body.addColorStop(0.4, plane.body);
+  // flight line: tail wide and near, nose small and far. Lit across
+  // its width — bright spine, shaded flanks — so it reads round.
+  const body = ctx.createLinearGradient(-56, 0, 56, 0);
+  body.addColorStop(0, plane.wing);
+  body.addColorStop(0.32, plane.body);
+  body.addColorStop(0.5, plane.trim);
+  body.addColorStop(0.68, plane.body);
   body.addColorStop(1, plane.wing);
   ctx.fillStyle = body;
   ctx.beginPath();
@@ -577,6 +684,16 @@ export function drawPlane(ctx, state, time) {
   ctx.strokeStyle = "rgba(138,75,107,0.3)";
   ctx.lineWidth = 3;
   ctx.stroke();
+  // warm rim light down both flanks, from the sun she flies toward
+  ctx.strokeStyle = "rgba(255,214,150,0.85)";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 26, -88 + noseY * 0.7);
+    ctx.bezierCurveTo(side * 50, -30, side * 52, 30, side * 40, 82);
+    ctx.stroke();
+  }
   // spine stripe running away to the nose
   ctx.strokeStyle = "rgba(255,255,255,0.6)";
   ctx.lineWidth = 6;
@@ -753,9 +870,11 @@ export function drawHud(ctx, state) {
   // one task line: where she is going and why
   ctx.textAlign = "center";
   ctx.font = "800 20px system-ui, sans-serif";
-  const task = state.alt >= state.sky.goalAlt
-    ? "Goal reached — runway ahead, bring her home"
-    : "Climb to " + state.sky.goalAlt.toLocaleString("en-US") + " m — runway ahead";
+  const task = state.approach
+    ? "APPROACH — line up, come down, land home"
+    : state.peakAlt >= state.sky.goalAlt
+      ? "Goal reached — runway ahead, bring her home"
+      : "Climb to " + state.sky.goalAlt.toLocaleString("en-US") + " m — then land home";
   const tw = ctx.measureText(task).width + 36;
   ctx.fillStyle = "rgba(10,12,44,0.45)";
   roundRect(ctx, W / 2 - tw / 2, 60, tw, 32, 10);
@@ -845,7 +964,8 @@ export function drawHud(ctx, state) {
     if (state.message.startsWith("SLINGSHOT")) {
       ctx.fillStyle = "#FFE9A8";
       ctx.font = "900 88px system-ui, sans-serif";
-      ctx.fillText("SLINGSHOT x" + (state.slingCombo || state.combo), W / 2, 226);
+      // banner rides high so the runway stays clear beneath it
+      ctx.fillText("SLINGSHOT x" + (state.slingCombo || state.combo), W / 2, 196);
       // subhead on a dark pill so ring glare can't eat the white text
       const sub = state.message.replace("SLINGSHOT", "burst") +
         " · " + state.score.toLocaleString("en-US") + " pts";
@@ -853,15 +973,15 @@ export function drawHud(ctx, state) {
       const sw = ctx.measureText(sub).width + 40;
       ctx.shadowBlur = 0;
       ctx.fillStyle = "rgba(10,12,44,0.55)";
-      roundRect(ctx, W / 2 - sw / 2, 238, sw, 40, 12);
+      roundRect(ctx, W / 2 - sw / 2, 208, sw, 40, 12);
       ctx.fill();
       ctx.shadowColor = "rgba(10,8,50,0.9)";
       ctx.shadowBlur = 6;
       ctx.lineWidth = 4;
       ctx.strokeStyle = "rgba(10,8,50,0.65)";
-      ctx.strokeText(sub, W / 2, 266);
+      ctx.strokeText(sub, W / 2, 236);
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillText(sub, W / 2, 266);
+      ctx.fillText(sub, W / 2, 236);
     } else {
       ctx.fillStyle = "#FFF3C4";
       ctx.font = "900 40px system-ui, sans-serif";
@@ -888,7 +1008,14 @@ export function drawFlight(ctx, state, showHud = true) {
   drawGuideLine(ctx, state, horizon);
   drawThermalWrap(ctx, state, state.time);
   drawPredictedArc(ctx, state, horizon);
+  drawPlaneShadow(ctx, state);
   drawPlane(ctx, state, state.time);
+  // faint vignette to settle the frame; focus stays plane/ring/number
+  const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.95);
+  vig.addColorStop(0, "rgba(16,8,48,0)");
+  vig.addColorStop(1, "rgba(16,8,48,0.22)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
   if (showHud) drawHud(ctx, state);
 }
 
@@ -933,7 +1060,7 @@ export function drawTitle(ctx, skyIndex, planeIndex, time) {
   ctx.fillText("MOCHI THERMAL DIVE", W / 2, 132);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "800 35px system-ui, sans-serif";
-  ctx.fillText("Dive the gold. Slingshot the sky.", W / 2, 186);
+  ctx.fillText("Dive the gold. Slingshot the sky. Land home.", W / 2, 186);
   ctx.fillStyle = "#7CF0C8";
   ctx.font = "800 24px system-ui, sans-serif";
   ctx.fillText(
@@ -1037,34 +1164,45 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
 export function drawEnding(ctx, state, won, compact = false) {
   const savedMessage = state.message;
   state.message = "";
-  // no HUD behind the ending panel: its edge text would crop in the pair shot
+  // no HUD and no runway label behind the ending panel: edge text
+  // crops in the pair shot (the old RUNWAY cut down to an "R")
+  state.suppressRunwayLabel = true;
   drawFlight(ctx, state, false);
+  state.suppressRunwayLabel = false;
   state.message = savedMessage;
-  ctx.fillStyle = won ? "rgba(6,34,30,0.6)" : "rgba(34,8,26,0.64)";
+  // deep enough that no background runway text ghosts through
+  ctx.fillStyle = won ? "rgba(6,34,30,0.8)" : "rgba(34,8,26,0.84)";
   ctx.fillRect(0, 0, W, H);
   const k = compact ? 0.58 : 1;
-  ctx.fillStyle = "rgba(8,8,40,0.5)";
-  roundRect(ctx, W / 2 - 400 * k - 40, 168, 800 * k + 80, 356, 30);
+  ctx.fillStyle = "rgba(8,8,40,0.72)";
+  roundRect(ctx, W / 2 - 400 * k - 40, 140, 800 * k + 80, 404, 30);
   ctx.fill();
   ctx.textAlign = "center";
   ctx.fillStyle = won ? "#7CF0C8" : "#FF9FC6";
   ctx.font = `900 ${Math.round(84 * k)}px system-ui, sans-serif`;
-  ctx.fillText(won ? "MISSION COMPLETE" : "FLIGHT OVER", W / 2, 252);
+  ctx.fillText(won ? "MISSION COMPLETE" : "FLIGHT OVER", W / 2, 224);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = `800 ${Math.round(30 * k)}px system-ui, sans-serif`;
-  ctx.fillText(state.endWhy || "", W / 2, 306);
+  ctx.fillText(state.endWhy || "", W / 2, 278);
   ctx.font = `900 ${Math.round(58 * k)}px system-ui, sans-serif`;
-  ctx.fillText(state.score.toLocaleString("en-US") + " pts", W / 2, 392);
+  ctx.fillText(state.score.toLocaleString("en-US") + " pts", W / 2, 362);
+  // the closed loop, judged: touchdown grade and its real points
+  if (won && state.landing) {
+    ctx.font = `900 ${Math.round(40 * k)}px system-ui, sans-serif`;
+    ctx.fillStyle = "#FFE9A8";
+    ctx.fillText("TOUCHDOWN · " + state.landing.grade + " +" +
+      state.landing.points.toLocaleString("en-US"), W / 2, 418);
+  }
   ctx.font = `700 ${Math.round(26 * k)}px system-ui, sans-serif`;
   ctx.fillStyle = "#F7E3A8";
   ctx.fillText(
     "Peak " + Math.round(state.peakAlt).toLocaleString("en-US") + " m · Rings " +
     state.ringsHit + "/" + state.sky.rings + " · Thermals " + state.thermalsUsed +
     "/" + state.sky.thermals,
-    W / 2, 444);
+    W / 2, 462);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "800 25px system-ui, sans-serif";
-  ctx.fillText("ENTER fly again · R routes · T title", W / 2, 500);
+  ctx.fillText("ENTER fly again · R routes · T title", W / 2, 512);
 }
 
 export function drawEndingsPair(ctx, wonState, lostState) {
