@@ -155,7 +155,9 @@ canvas.addEventListener("pointermove", (e) => {
 // --- screenshot staging (?shot=...) ---------------------------------------
 function stageShot(name) {
   if (name === "title") {
-    drawTitle(ctx, 0, 0, 3.4);
+    // second sky on purpose: Mint Glacier teal vs the cover's pink bay,
+    // so the set proves the six skies really look different
+    drawTitle(ctx, 4, 0, 3.4);
   } else if (name === "routes") {
     drawRoutes(ctx, 0);
   } else if (name === "dive") {
@@ -185,6 +187,7 @@ function stageShot(name) {
       if (Math.abs(probe.bank) < 0.65) score += 2;
       if (probe.pitch > -0.1) score += 2; // burst reads nose-up
       score += Math.min(8, probe.score / 800);
+      score += Math.min(6, probe.distance / 1400); // later = nearer the runway, final-approach feel
       if (score > best.score) best = { score, seconds };
     }
     const s = flySeconds(newFlight(SKIES[0], AIRCRAFT[0]), best.seconds);
