@@ -1,17 +1,19 @@
-# Mochi Thermal Dive 🍡✈️
+# Mochi Thermal Dive: Fly High, Land Home 🍡✈️
 
 [![make.fun · best-flight-game-20261219-1200](https://make.fun/badge/best-flight-game-20261219-1200.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261219-1200/honeyboo7/nuomici-thermal-dive/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261219-1200/honeyboo7/nuomici-thermal-dive/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 
-Dive the gold. Slingshot the sky.
+Dive the gold. Slingshot the sky. Land home.
 
 A pink mochi plane, six aurora skies, and one rule that changes how you
 fly: altitude is earned by diving. Golden thermals really lift you —
 cut into one, dive through it to charge the slingshot, then pull up and
 let the stored energy throw you hundreds of metres higher. Thread the
 mint rings to grow your combo, mind the stall, the redline, your fuel
-and your hull, and reach each sky's goal altitude before the runway.
+and your hull, reach each sky's goal altitude — then line up on the
+pink runway, come down low and slow, and land home: every touchdown
+is judged on alignment, height and speed, PERFECT to BOUNCY.
 
 - 6 skies, each with its own palette, wind and goal altitude
   (1,500 m up to 2,700 m), 12 rings and 8 thermals apiece:
